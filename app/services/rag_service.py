@@ -2,6 +2,9 @@ from app.services.embedding_service import embed_texts
 from app.services.vector_service import retrieve_similar
 from openai import OpenAI
 import os
+import logging
+
+logger = logging.getLogger("youtube_rag")
 
 client = OpenAI(
     base_url="https://models.github.ai/inference",
@@ -9,16 +12,18 @@ client = OpenAI(
 )
 
 def summarize(video_id: str):
-    print("STEP 1: Creating query embedding...")
-    query_embedding = embed_texts(["Summarize this video"])[0]
-    print("Embedding length:", len(query_embedding))
+    """Summarize a YouTube video using embeddings and RAG."""
 
-    print("STEP 2: Retrieving similar chunks...")
+    logger.info(f"[{video_id}] Creating query embedding for summarization...")
+    query_embedding = embed_texts(["Summarize this video"])[0]
+    logger.info(f"[{video_id}] Embedding length: {len(query_embedding)}")
+
+    logger.info(f"[{video_id}] Retrieving similar chunks...")
     chunks = retrieve_similar(video_id, query_embedding)
-    print("Retrieved chunks:", len(chunks))
+    logger.info(f"[{video_id}] Retrieved {len(chunks)} chunks")
 
     context = "\n\n".join(chunks)
-    print("Context length:", len(context))
+    logger.info(f"[{video_id}] Context length: {len(context)}")
 
     prompt = f"""
     You are summarizing a YouTube video.
@@ -33,12 +38,29 @@ def summarize(video_id: str):
     - Key takeaways
     """
 
-    print("STEP 3: Calling LLM...")
-    response = client.chat.completions.create(
-        model="openai/gpt-4o",
-        messages=[{"role": "user", "content": prompt}],
-    )
+    try:
+        logger.info(f"[{video_id}] Calling LLM for summary...")
+        response = client.chat.completions.create(
+            model="openai/gpt-4o",
+            messages=[{"role": "user", "content": prompt}],
+        )
+        logger.info(f"[{video_id}] LLM responded successfully")
+        
+        return response.choices[0].message.content
+    except Exception as e:
+        logger.error(f"[{video_id}] LLM call failed: {e}")
+        raise
 
-    print("STEP 4: LLM responded")
-
-    return response.choices[0].message.content
+def answer_question(prompt: str):
+    """Answer a user question using the RAG pipeline."""
+    logger.info("Answering user question via LLM...")
+    try:
+        response = client.chat.completions.create(
+            model="openai/gpt-4o",
+            messages=[{"role": "user", "content": prompt}],
+        )
+        logger.info("LLM responded successfully to question")
+        return response.choices[0].message.content
+    except Exception as e:
+        logger.error(f"LLM call for question failed: {e}", exc_info=True)
+        raise
